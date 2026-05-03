@@ -207,17 +207,23 @@ All commands accept the global flags `--registry PATH` and
 `--config PATH`.
 
 ```
-opfs add NAME (--template STR | --template-file PATH)
-              [--auth desktop|service-account]
-              [--token-path PATH]
-              [--mode 0600]
-opfs rm  NAME
+opfs add NAME  (--template STR | --template-file PATH)
+               [--auth desktop|service-account]
+               [--token-path PATH]
+               [--mode 0600]
+opfs edit NAME [--template STR | --template-file PATH]
+               [--auth desktop|service-account]
+               [--token-path PATH]
+               [--mode 0644]
+opfs rm NAME
 opfs ls
 opfs show NAME
 opfs render NAME
 opfs mount [--mountpoint PATH]
 opfs umount
 opfs status
+opfs service install | uninstall
+opfs service start | stop | enable | disable | status
 ```
 
 Useful behaviour:
@@ -225,6 +231,11 @@ Useful behaviour:
 - `opfs render NAME` resolves the template and writes the result
   to stdout. Use it to verify a new entry without actually
   mounting.
+- `opfs edit NAME` updates an existing entry in place. Pass any
+  combination of `--template`, `--template-file`, `--auth`,
+  `--token-path`, `--mode`. Fields you don't pass are left
+  alone. Switching back to `--auth desktop` automatically drops
+  the stored service-account token path.
 - `opfs mount --mountpoint /tmp/foo` persists the new mount point
   to `~/.config/opfs/config.toml`. Subsequent `opfs umount` and
   `opfs status` calls use the same path.
@@ -233,34 +244,72 @@ Useful behaviour:
 - `opfs status` reads `/proc/mounts` to determine whether the
   configured mount point is currently mounted.
 
-## Running the daemon under systemd (user)
-
-Save this as `~/.config/systemd/user/opfs.service`:
-
-```ini
-[Unit]
-Description=opfs (1Password-backed FUSE filesystem)
-After=default.target
-
-[Service]
-Type=simple
-ExecStart=%h/credential/.venv/bin/opfs-daemon
-Restart=on-failure
-
-[Install]
-WantedBy=default.target
-```
-
-Adjust the path to wherever you cloned this repo. Then:
+### Editing an entry
 
 ```bash
-systemctl --user daemon-reload
-systemctl --user enable --now opfs.service
+# change just the template
+uv run opfs edit nas-cifs --template-file ./nas.tpl
+
+# bump the mode to 0644 (rare — credentials should usually be 0600)
+uv run opfs edit nas-cifs --mode 0644
+
+# switch from desktop auth to a service-account token
+uv run opfs edit automation-key \
+  --auth service-account \
+  --token-path ~/.config/opfs/op-token
+
+# switch back to desktop auth (drops the stored token path)
+uv run opfs edit automation-key --auth desktop
 ```
 
-Note: with desktop-auth entries, the daemon will only succeed
-once you have signed into the 1Password app. With
-service-account entries, it works headlessly.
+If you don't pass any flag, `opfs edit` exits with an error —
+this is intentional, to avoid silent no-ops.
+
+## Running as a user service
+
+`opfs service` manages a systemd user unit that runs the FUSE
+daemon in the background. No root required.
+
+```bash
+# write ~/.config/systemd/user/opfs.service and reload the
+# user-instance daemon. The unit's ExecStart points at whichever
+# `opfs-daemon` binary is currently on your $PATH (e.g. the one
+# installed into your uv venv).
+uv run opfs service install
+
+# enable so it starts on next login, and start it now
+uv run opfs service enable
+uv run opfs service start
+
+# inspect
+uv run opfs service status
+
+# stop / disable / completely remove
+uv run opfs service stop
+uv run opfs service disable
+uv run opfs service uninstall   # also stops + disables, removes unit file
+```
+
+`opfs service start` / `stop` / `enable` / `disable` / `status`
+are thin wrappers around `systemctl --user <action>
+opfs.service`, so you can also use raw `systemctl --user` if you
+prefer.
+
+Notes:
+
+- The service runs as your user. Files inside the mount are
+  owned by you with mode `0600`.
+- Desktop-auth entries only resolve while the 1Password
+  desktop app is unlocked — i.e. while you are logged in to
+  your graphical session. The unit will run regardless, but
+  reads will return `EIO` until the app is unlocked.
+- For headless operation use service-account entries
+  (see the previous section).
+- After running `opfs service install` from a uv-managed
+  checkout, the unit's `ExecStart` will reference the
+  `opfs-daemon` inside that project's `.venv`. If you move the
+  project, re-run `opfs service install` to regenerate the unit
+  file.
 
 ## Security notes
 

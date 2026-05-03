@@ -134,3 +134,100 @@ def test_list_returns_sorted_names(tmp_path):
     reg.add("mu", template="x", auth="desktop")
 
     assert reg.list() == ["alpha", "mu", "zeta"]
+
+
+def test_update_changes_template(tmp_path):
+    reg = make_registry(tmp_path)
+    reg.add("k", template="old", auth="desktop")
+
+    reg.update("k", template="new")
+
+    assert reg.get("k")["template"] == "new"
+
+
+def test_update_changes_mode(tmp_path):
+    reg = make_registry(tmp_path)
+    reg.add("k", template="x", auth="desktop")
+
+    reg.update("k", mode="0644")
+
+    assert reg.get("k")["mode"] == "0644"
+
+
+def test_update_unspecified_fields_unchanged(tmp_path):
+    reg = make_registry(tmp_path)
+    reg.add("k", template="orig-template", auth="desktop")
+
+    reg.update("k", mode="0644")
+
+    entry = reg.get("k")
+    assert entry["template"] == "orig-template"
+    assert entry["auth"] == "desktop"
+
+
+def test_update_missing_raises_keyerror(tmp_path):
+    reg = make_registry(tmp_path)
+
+    with pytest.raises(KeyError):
+        reg.update("nope", template="x")
+
+
+def test_update_to_service_account_requires_token(tmp_path):
+    reg = make_registry(tmp_path)
+    reg.add("k", template="x", auth="desktop")
+
+    with pytest.raises(RegistryError):
+        reg.update("k", auth="service-account")
+
+
+def test_update_to_service_account_with_token(tmp_path):
+    reg = make_registry(tmp_path)
+    reg.add("k", template="x", auth="desktop")
+    token = tmp_path / "tok"
+    token.write_text("ops_xx")
+
+    reg.update(
+        "k",
+        auth="service-account",
+        token_path=str(token),
+    )
+
+    entry = reg.get("k")
+    assert entry["auth"] == "service-account"
+    assert entry["service_account_token_path"] == str(token)
+
+
+def test_update_back_to_desktop_drops_token_path(tmp_path):
+    reg = make_registry(tmp_path)
+    token = tmp_path / "tok"
+    token.write_text("ops_xx")
+    reg.add(
+        "k",
+        template="x",
+        auth="service-account",
+        token_path=str(token),
+    )
+
+    reg.update("k", auth="desktop")
+
+    entry = reg.get("k")
+    assert entry["auth"] == "desktop"
+    assert "service_account_token_path" not in entry
+
+
+def test_update_rejects_unknown_auth(tmp_path):
+    reg = make_registry(tmp_path)
+    reg.add("k", template="x", auth="desktop")
+
+    with pytest.raises(RegistryError):
+        reg.update("k", auth="nonsense")
+
+
+def test_update_persists_to_disk(tmp_path):
+    reg = make_registry(tmp_path)
+    reg.add("k", template="orig", auth="desktop")
+
+    reg.update("k", template="changed")
+
+    on_disk = json.loads((tmp_path / "registry.json").read_text())
+    assert on_disk["entries"]["k"]["template"] == "changed"

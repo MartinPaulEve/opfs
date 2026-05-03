@@ -239,3 +239,184 @@ def test_status_reports_mounted(env, capsys, monkeypatch):
     assert rc == 0
     assert "mounted" in out.lower()
     assert "not mounted" not in out.lower()
+
+
+def test_edit_changes_template(env):
+    run(env, "add", "k", "--template", "old")
+
+    rc = run(env, "edit", "k", "--template", "new")
+
+    assert rc == 0
+    on_disk = json.loads(Path(env["registry"]).read_text())
+    assert on_disk["entries"]["k"]["template"] == "new"
+
+
+def test_edit_with_template_file(env, tmp_path):
+    run(env, "add", "k", "--template", "old")
+    new = tmp_path / "new.tpl"
+    new.write_text("from-file")
+
+    rc = run(env, "edit", "k", "--template-file", str(new))
+
+    assert rc == 0
+    on_disk = json.loads(Path(env["registry"]).read_text())
+    assert on_disk["entries"]["k"]["template"] == "from-file"
+
+
+def test_edit_changes_mode(env):
+    run(env, "add", "k", "--template", "x")
+
+    rc = run(env, "edit", "k", "--mode", "0644")
+
+    assert rc == 0
+    on_disk = json.loads(Path(env["registry"]).read_text())
+    assert on_disk["entries"]["k"]["mode"] == "0644"
+
+
+def test_edit_switch_to_service_account(env, tmp_path):
+    run(env, "add", "k", "--template", "x")
+    token = tmp_path / "tok"
+    token.write_text("ops_xx")
+
+    rc = run(
+        env,
+        "edit",
+        "k",
+        "--auth",
+        "service-account",
+        "--token-path",
+        str(token),
+    )
+
+    assert rc == 0
+    entry = json.loads(Path(env["registry"]).read_text())["entries"]["k"]
+    assert entry["auth"] == "service-account"
+    assert entry["service_account_token_path"] == str(token)
+
+
+def test_edit_missing_returns_nonzero(env):
+    rc = run(env, "edit", "nope", "--template", "x")
+    assert rc != 0
+
+
+def test_edit_no_changes_returns_nonzero(env):
+    run(env, "add", "k", "--template", "x")
+
+    rc = run(env, "edit", "k")
+
+    assert rc != 0
+
+
+def test_service_install_writes_unit_and_reloads(env, tmp_path, monkeypatch):
+    unit_dir = tmp_path / "systemd"
+    monkeypatch.setattr(cli, "_systemd_user_dir", lambda: unit_dir)
+    captured = []
+    monkeypatch.setattr(
+        cli,
+        "_systemctl",
+        lambda *args: captured.append(args) or 0,
+    )
+
+    rc = run(env, "service", "install")
+
+    assert rc == 0
+    unit = unit_dir / "opfs.service"
+    assert unit.exists()
+    body = unit.read_text()
+    assert "ExecStart=" in body
+    assert "opfs-daemon" in body
+    assert ("daemon-reload",) in captured
+
+
+def test_service_uninstall_removes_unit_and_disables(
+    env, tmp_path, monkeypatch
+):
+    unit_dir = tmp_path / "systemd"
+    unit_dir.mkdir()
+    unit = unit_dir / "opfs.service"
+    unit.write_text("placeholder")
+    monkeypatch.setattr(cli, "_systemd_user_dir", lambda: unit_dir)
+    calls = []
+    monkeypatch.setattr(
+        cli,
+        "_systemctl",
+        lambda *args: calls.append(args) or 0,
+    )
+
+    rc = run(env, "service", "uninstall")
+
+    assert rc == 0
+    assert not unit.exists()
+    assert ("stop", "opfs.service") in calls
+    assert ("disable", "opfs.service") in calls
+    assert ("daemon-reload",) in calls
+
+
+def test_service_start_invokes_systemctl(env, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        cli,
+        "_systemctl",
+        lambda *args: calls.append(args) or 0,
+    )
+
+    rc = run(env, "service", "start")
+
+    assert rc == 0
+    assert ("start", "opfs.service") in calls
+
+
+def test_service_stop_invokes_systemctl(env, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        cli,
+        "_systemctl",
+        lambda *args: calls.append(args) or 0,
+    )
+
+    rc = run(env, "service", "stop")
+
+    assert rc == 0
+    assert ("stop", "opfs.service") in calls
+
+
+def test_service_enable_invokes_systemctl(env, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        cli,
+        "_systemctl",
+        lambda *args: calls.append(args) or 0,
+    )
+
+    rc = run(env, "service", "enable")
+
+    assert rc == 0
+    assert ("enable", "opfs.service") in calls
+
+
+def test_service_disable_invokes_systemctl(env, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        cli,
+        "_systemctl",
+        lambda *args: calls.append(args) or 0,
+    )
+
+    rc = run(env, "service", "disable")
+
+    assert rc == 0
+    assert ("disable", "opfs.service") in calls
+
+
+def test_service_status_invokes_systemctl(env, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        cli,
+        "_systemctl",
+        lambda *args: calls.append(args) or 0,
+    )
+
+    rc = run(env, "service", "status")
+
+    assert rc == 0
+    assert ("status", "opfs.service") in calls

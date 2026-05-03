@@ -84,3 +84,47 @@ class Registry:
 
     def list(self) -> list[str]:
         return sorted(self.load().keys())
+
+    def update(
+        self,
+        name: str,
+        *,
+        template: str | None = None,
+        auth: str | None = None,
+        token_path: str | None = None,
+        mode: str | None = None,
+    ) -> None:
+        entries = self.load()
+        if name not in entries:
+            raise KeyError(name)
+        entry = dict(entries[name])
+
+        if template is not None:
+            entry["template"] = template
+        if mode is not None:
+            entry["mode"] = mode
+
+        new_auth = auth if auth is not None else entry["auth"]
+        if new_auth not in _VALID_AUTH:
+            raise RegistryError(f"unknown auth mode: {new_auth!r}")
+
+        if new_auth == "service-account":
+            new_token = (
+                token_path
+                if token_path is not None
+                else entry.get("service_account_token_path")
+            )
+            if not new_token:
+                raise RegistryError(
+                    "service-account auth requires --token-path"
+                )
+            if not Path(new_token).exists():
+                raise RegistryError(f"token path does not exist: {new_token}")
+            entry["auth"] = "service-account"
+            entry["service_account_token_path"] = new_token
+        else:
+            entry["auth"] = "desktop"
+            entry.pop("service_account_token_path", None)
+
+        entries[name] = entry
+        self.save(entries)
