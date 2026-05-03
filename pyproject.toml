@@ -1,0 +1,50 @@
+[project]
+name = "opfs"
+version = "1.0.0"
+description = "FUSE filesystem that resolves files to 1Password vault items on read"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fusepy>=3.0.1",
+]
+
+[project.scripts]
+opfs = "opfs.cli:main"
+opfs-daemon = "opfs.daemon:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/opfs"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "black>=24.0",
+]
+
+[tool.commitizen]
+version = "1.0.0"
+version_files = [
+    "__version__.py",
+    "pyproject.toml:version",
+]
+update_changelog_on_bump = true
+
+[tool.ruff]
+line-length = 79
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.black]
+line-length = 79
+target-version = ["py312"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
