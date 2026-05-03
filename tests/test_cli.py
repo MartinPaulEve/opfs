@@ -159,10 +159,11 @@ def test_render_resolver_failure_returns_nonzero(env, monkeypatch):
 def test_mount_invokes_daemon_with_configured_mountpoint(env, monkeypatch):
     captured = {}
 
-    def fake_mount(mountpoint, registry_path, cache_ttl):
+    def fake_mount(mountpoint, registry_path, cache_ttl, **kw):
         captured["mountpoint"] = mountpoint
         captured["registry"] = registry_path
         captured["ttl"] = cache_ttl
+        captured["kw"] = kw
         return 0
 
     monkeypatch.setattr(cli, "_run_daemon", fake_mount)
@@ -177,6 +178,8 @@ def test_mount_invokes_daemon_with_configured_mountpoint(env, monkeypatch):
     assert rc == 0
     assert captured["mountpoint"] == str(env["tmp_path"] / "mnt")
     assert captured["registry"] == env["registry"]
+    assert captured["kw"]["allow_root"] is True
+    assert captured["kw"]["allow_other"] is False
 
 
 def test_mount_persists_mountpoint_to_config(env, monkeypatch):

@@ -18,6 +18,9 @@ def run_mount(
     mountpoint: str,
     registry_path: str | None,
     cache_ttl: int,
+    *,
+    allow_root: bool = True,
+    allow_other: bool = False,
 ) -> int:
     Path(mountpoint).mkdir(parents=True, exist_ok=True)
     registry = Registry(Path(registry_path) if registry_path else None)
@@ -28,7 +31,8 @@ def run_mount(
         mountpoint,
         foreground=True,
         nothreads=True,
-        allow_other=False,
+        allow_other=allow_other,
+        allow_root=allow_root,
         default_permissions=True,
         ro=True,
     )
@@ -45,7 +49,13 @@ def main(argv: list[str] | None = None) -> int:
     cfg = _config.load(Path(args.config) if args.config else None)
     mountpoint = args.mountpoint or str(cfg.mountpoint)
     try:
-        return run_mount(mountpoint, args.registry, cfg.cache_ttl_seconds)
+        return run_mount(
+            mountpoint,
+            args.registry,
+            cfg.cache_ttl_seconds,
+            allow_root=cfg.allow_root,
+            allow_other=cfg.allow_other,
+        )
     except RuntimeError as e:
         print(f"opfs-daemon: {e}", file=sys.stderr)
         return 1

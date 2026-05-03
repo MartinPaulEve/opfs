@@ -27,10 +27,23 @@ def _render(template: str, auth: dict) -> bytes:
     return _resolver.render(template, auth)
 
 
-def _run_daemon(mountpoint: str, registry_path: str, cache_ttl: int) -> int:
+def _run_daemon(
+    mountpoint: str,
+    registry_path: str,
+    cache_ttl: int,
+    *,
+    allow_root: bool = True,
+    allow_other: bool = False,
+) -> int:
     from opfs.daemon import run_mount
 
-    return run_mount(mountpoint, registry_path, cache_ttl)
+    return run_mount(
+        mountpoint,
+        registry_path,
+        cache_ttl,
+        allow_root=allow_root,
+        allow_other=allow_other,
+    )
 
 
 def _fusermount_unmount(mountpoint: str) -> int:
@@ -238,6 +251,8 @@ def _cmd_mount(args) -> int:
         cfg = _config.Config(
             mountpoint=Path(args.mountpoint),
             cache_ttl_seconds=cfg.cache_ttl_seconds,
+            allow_root=cfg.allow_root,
+            allow_other=cfg.allow_other,
         )
         _config.save(cfg, cfg_path)
     registry_path = str(_registry(args).path)
@@ -245,6 +260,8 @@ def _cmd_mount(args) -> int:
         str(cfg.mountpoint),
         registry_path,
         cfg.cache_ttl_seconds,
+        allow_root=cfg.allow_root,
+        allow_other=cfg.allow_other,
     )
 
 

@@ -82,6 +82,8 @@ override either with the global `--registry PATH` and
 ```toml
 mountpoint = "/home/martin/.opfs"
 cache_ttl_seconds = 15
+allow_root = true
+allow_other = false
 ```
 
 `cache_ttl_seconds` controls how long a rendered template's bytes
@@ -90,6 +92,28 @@ disables caching (every read hits `op`). The default of 15 seconds
 is intended to coalesce repeated reads from a single consumer
 (e.g. `mount.cifs`) without keeping secrets in memory longer than
 necessary.
+
+`allow_root` (default `true`) lets root processes — most
+importantly `mount.cifs` and other privileged tools — read files
+inside the mount. Without this, an `/etc/fstab` entry that
+references a credentials file inside the opfs mount fails with
+`Permission denied`, because the FUSE access check rejects root
+*before* the file mode is consulted.
+
+`allow_other` (default `false`) lets *any* user on the host read
+the mount. Most personal setups don't need this; leave it off
+unless you specifically need cross-user access.
+
+**Both flags require a one-time root edit to `/etc/fuse.conf`.**
+Uncomment (or add) the line:
+
+```
+user_allow_other
+```
+
+Without that, the kernel refuses to honour `allow_root` /
+`allow_other` for non-root mounts and the daemon will fail to
+start. The setting is system-wide and only needs to be done once.
 
 ## Quick start: a CIFS credentials file
 
@@ -383,3 +407,23 @@ then `read()` work fine.
 **Reads return `EIO`.** Look at the daemon's stderr — the
 underlying `op` failure (locked, network issue, missing item) is
 printed there.
+
+**`sudo mount /mnt/foo` says "Permission denied" reading a file
+inside the opfs mount, and no 1Password prompt appears.** This
+is the FUSE access check rejecting root before the daemon ever
+sees the request — and yet the same file reads fine as your
+user from the same terminal. Two things are needed:
+
+1. `allow_root = true` in `~/.config/opfs/config.toml`
+   (the default since this version).
+2. `user_allow_other` uncommented in `/etc/fuse.conf`
+   (one-time, system-wide, requires sudo).
+
+Then unmount and remount opfs (`opfs umount && opfs service
+restart`, or stop and start the foreground `opfs mount`) so the
+new flag takes effect.
+
+**The daemon refuses to start with "fuse: option allow_root
+only allowed if 'user_allow_other' is set in /etc/fuse.conf".**
+Exactly what it says — uncomment `user_allow_other` in
+`/etc/fuse.conf` and try again.
